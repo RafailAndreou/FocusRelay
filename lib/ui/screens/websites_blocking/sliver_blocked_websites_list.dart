@@ -38,7 +38,7 @@ class SliverBlockedWebsitesList extends ConsumerWidget {
             keyBuilder: (item) => item,
             itemBuilder: (context, i, item, position) => WebsiteTile(
               websitehost: item,
-              isRemovable: !nsfwWebsites.contains(item),
+              isRemovable: true,
               position: position,
             ),
           )
