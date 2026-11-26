@@ -118,5 +118,7 @@
   "android/app/src/main/java/com/mindful/android/alarms/WakeAlarmService.kt",
   "android/app/src/test/java/com/mindful/android/alarms/OwnedAlarmPolicyTest.kt",
   "lib/providers/restrictions/wellbeing_provider.dart",
-  "test/blocking/website_removal_test.dart"
+  "test/blocking/website_removal_test.dart",
+  "lib/ui/screens/websites_blocking/websites_blocking_screen.dart",
+  "test/blocking/nsfw_toggle_test.dart"
 ]
