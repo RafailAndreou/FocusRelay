@@ -95,6 +95,7 @@
   "lib/ui/dialogs/input_field_dialog.dart",
   "lib/ui/common/sliver_distracting_apps_list.dart",
   "lib/ui/screens/websites_blocking/sliver_blocked_websites_list.dart",
-  "test/blocking/feature_pages_test.dart"
+  "test/blocking/feature_pages_test.dart",
+  "lib/providers/restrictions/wellbeing_provider.dart",
+  "test/blocking/website_removal_test.dart"
 ]
-
