@@ -106,6 +106,11 @@ class OverlayManager(
             window.clearIf { target ->
                 (target.state.type == RestrictionType.REMOTE && !RemoteStore.activeBlocks(context).containsKey(target.packageName)) ||
                 (target.state.type == RestrictionType.LOCAL_RULE && !LocalRules.evaluation(context).blocked.containsKey(target.packageName)) }
+            window.target?.takeIf { it.state.type == RestrictionType.REMOTE }?.let { target ->
+                window.view?.findViewById<android.widget.TextView>(R.id.overlay_sheet_limit_info)?.let {
+                    it.text = OverlayBuilder.remoteReason(context, target.packageName)
+                }
+            }
             armRemoteWindowEnd()
         }
     }
@@ -136,7 +141,7 @@ class OverlayManager(
                 return@onUi
             }
             runCatching {
-                if (!haveOverlayPermission(context)) {
+                if (packageName in com.mindful.android.modes.ModeSafety.essential(context) || !haveOverlayPermission(context)) {
                     removeSheetOverlay()
                     return@onUi
                 }
@@ -161,6 +166,8 @@ class OverlayManager(
                 if (sheetOverlay == null) return@onUi
                 sheetOverlay.also {
                     LocalRules.recordBlock(context, packageName, restrictionState.groupName ?: restrictionState.type.name.lowercase().replace('_', ' '))
+                    if (restrictionState.type == RestrictionType.REMOTE)
+                        com.mindful.android.modes.DeviceModeStore.event(context,"blocked_app_opened",mapOf("packageName" to packageName))
                     if (restrictionState.type == RestrictionType.REMOTE)
                         RemoteStore.updateOverlayResult(context, "Blocking overlay shown: $packageName")
                     toastRequests.next()
