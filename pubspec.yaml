@@ -2,7 +2,7 @@ name: mindful
 description: FocusRelay — local app blocking and self-hosted AI remote control.
 homepage: https://github.com/RafailAndreou/FocusRelay
 publish_to: "none"
-version: 1.6.0+160
+version: 1.8.4+184
 
 environment:
   sdk: ">=3.1.0 <4.0.0"

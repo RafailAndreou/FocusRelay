@@ -63,7 +63,7 @@ Ask if the intended zone is ambiguous. The relay stores `startAtMs` and
 Weekly input:
 
 ```json
-{"type":"weekly","timeZone":"Asia/Nicosia","daysOfWeek":[1,2,3,4,5],"startTime":"20:00","endTime":"22:00"}
+{"type":"weekly","timeZone":"Europe/Helsinki","daysOfWeek":[1,2,3,4,5],"startTime":"20:00","endTime":"22:00"}
 ```
 
 ISO weekdays: Monday=1, Sunday=7. `[1,3,5]` means Mon/Wed/Fri. Earlier endTime

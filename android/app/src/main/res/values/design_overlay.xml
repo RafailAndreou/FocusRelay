@@ -8,4 +8,6 @@
   <string name="design_other_limits">Your other rules and limits still apply.</string>
   <string name="design_block_until">This block ends at %1$s.</string>
   <string name="design_allowance_reset">Daily allowances reset at midnight.</string>
+  <string name="design_open_chatgpt">Open ChatGPT</string>
+  <string name="design_chatgpt_unavailable">Could not open ChatGPT.</string>
 </resources>

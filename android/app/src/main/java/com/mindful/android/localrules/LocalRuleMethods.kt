@@ -16,19 +16,23 @@ class LocalRuleMethods(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             if (call.method == "localApps") {
-                result.success(com.mindful.android.remote.RemoteStore.availableApps(activity, true).map { app ->
-                    val icon = runCatching {
-                        val out = java.io.ByteArrayOutputStream()
-                        activity.packageManager.getApplicationIcon(app.getValue("packageName")).toBitmap(64, 64)
-                            .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
-                        out.toByteArray()
-                    }.getOrNull()
-                    mapOf("packageName" to app["packageName"], "label" to app["label"], "icon" to icon)
-                }); return
+                result.success(com.mindful.android.remote.RemoteStore.availableApps(activity, true)); return
+            }
+            if (call.method == "localAppIcon") {
+                val pkg = call.argument<String>("packageName") ?: ""
+                val icon = runCatching {
+                    val out = java.io.ByteArrayOutputStream()
+                    activity.packageManager.getApplicationIcon(pkg).toBitmap(64, 64)
+                        .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    out.toByteArray()
+                }.getOrNull()
+                result.success(icon); return
             }
             if (call.method == "localState") {
-                val state = LocalRules.state(activity).toMutableMap()
-                state["usagePermission"] = PermissionsHelper.getAndAskUsageAccessPermission(activity, false)
+                val usagePermission = PermissionsHelper.getAndAskUsageAccessPermission(activity, false)
+                val freshUsage = usagePermission && call.argument<Boolean>("includeFreshUsage") == true
+                val state = LocalRules.state(activity, freshUsage).toMutableMap()
+                state["usagePermission"] = usagePermission
                 state["overlayPermission"] = PermissionsHelper.getAndAskDisplayOverlayPermission(activity, false)
                 state["exactAlarms"] = com.mindful.android.remote.RemoteScheduler.exactAllowed(activity)
                 result.success(state); return

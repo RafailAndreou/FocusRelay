@@ -11,3 +11,7 @@ Added opt-in remote control, a Cloudflare Worker/D1 relay, OAuth MCP integration
 Renamed user-facing branding to FocusRelay; retained Android identities and protocol identifiers for compatibility. Replaced personal infrastructure configuration with a public example. Added self-hosting, source-build, privacy, security and attribution documentation, publication checks and a complete-source build artifact.
 
 Every application source file in scripts/overlay-files.json is a changed or added file relative to upstream. Prominent dated modification notices identify this distribution. The manifest is also the exact inventory used to reconstruct the application; new relay files live under relay/ and are GPL v2.
+
+## 1.8.4 · Android and self-hosted relay
+
+This update includes device modes, alarm scheduling, optional usage reporting, a separately authorized adult-site filter toggle and improvements to foreground and blocking-screen reliability. The Android overlay targets the pinned upstream commit in the build guide. Apply relay migrations through 0004 before upgrading the Worker.

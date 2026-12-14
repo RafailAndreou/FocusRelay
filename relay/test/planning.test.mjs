@@ -12,7 +12,7 @@ const origin='https://mindful.example.workers.dev';
 const t=Date.parse('2026-10-20T12:00:00Z');
 const blank=()=>({schemaVersion:2,schedules:[],presets:[]});
 const once=(start=t+3600000,end=t+7200000)=>({type:'once',startAt:new Date(start).toISOString(),endAt:new Date(end).toISOString()});
-const weekly=(extra={})=>({type:'weekly',timeZone:'Asia/Nicosia',daysOfWeek:[1,2,3,4,5],startTime:'20:00',endTime:'22:00',...extra});
+const weekly=(extra={})=>({type:'weekly',timeZone:'Europe/Helsinki',daysOfWeek:[1,2,3,4,5],startTime:'20:00',endTime:'22:00',...extra});
 function create(s,timingArg=once(),packages=[app.packageName]) {return mutatePlanning(s,'create_schedule',{name:'Evening',packages,timing:timingArg},[app,second],t).item;}
 class D1 {
  constructor(){this.db=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('../migrations/',import.meta.url)).filter(f=>f.endsWith('.sql')).sort())this.db.exec(readFileSync(new URL('../migrations/'+f,import.meta.url),'utf8'));}
@@ -21,7 +21,7 @@ class D1 {
 }
 function env(){return {DB:new D1(),OWNER_SECRET:'owner_'+ 'a'.repeat(40),DEVICE_TOKEN:'device_'+ 'b'.repeat(40),AUTH_SECRET:'auth_'+ 'c'.repeat(40)};}
 async function api(e,path,body,token=e.OWNER_SECRET){return worker.fetch(new Request(origin+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)}),e);}
-function phone(extra={}) {return {schemaVersion:2,enabled:true,usageAccess:true,overlay:true,trackerAvailable:true,serviceAvailable:true,schedulerReady:true,schedulerMode:'exact',nextTransitionMs:null,lastSuccessfulSyncMs:Date.now(),clockSkewMs:0,timeZone:'Asia/Nicosia',activeBlocks:[],scheduleErrors:[],...extra};}
+function phone(extra={}) {return {schemaVersion:2,enabled:true,usageAccess:true,overlay:true,trackerAvailable:true,serviceAvailable:true,schedulerReady:true,schedulerMode:'exact',nextTransitionMs:null,lastSuccessfulSyncMs:Date.now(),clockSkewMs:0,timeZone:'Europe/Helsinki',activeBlocks:[],scheduleErrors:[],...extra};}
 async function sync(e,revision=-1,apps=[app],extra={}){return api(e,'/device/sync',{apps,appliedRevision:revision,status:phone(extra)},e.DEVICE_TOKEN);}
 async function status(e){return (await worker.fetch(new Request(origin+'/api/status',{headers:{Authorization:'Bearer '+e.OWNER_SECRET}}),e)).json();}
 async function op(e,name,args){return api(e,'/api/remote/'+name,args);}
@@ -41,9 +41,9 @@ test('overnight window belongs to its start weekday, including next morning',()=
  assert.notEqual(evaluateRule(r,[],Date.parse('2026-10-21T03:00:00Z')).phase,'active');
 });
 test('DST spring gap shifts forward; autumn overlap chooses earlier start and later end',()=>{
- assert.equal(new Date(zonedInstant('2026-03-29','03:30','Asia/Nicosia')).toISOString(),'2026-03-29T01:30:00.000Z');
- assert.equal(new Date(zonedInstant('2026-10-25','03:15','Asia/Nicosia')).toISOString(),'2026-10-25T00:15:00.000Z');
- assert.equal(new Date(zonedInstant('2026-10-25','03:45','Asia/Nicosia',true)).toISOString(),'2026-10-25T01:45:00.000Z');
+ assert.equal(new Date(zonedInstant('2026-03-29','03:30','Europe/Helsinki')).toISOString(),'2026-03-29T01:30:00.000Z');
+ assert.equal(new Date(zonedInstant('2026-10-25','03:15','Europe/Helsinki')).toISOString(),'2026-10-25T00:15:00.000Z');
+ assert.equal(new Date(zonedInstant('2026-10-25','03:45','Europe/Helsinki',true)).toISOString(),'2026-10-25T01:45:00.000Z');
  const w=timing(weekly({daysOfWeek:[7],startTime:'23:30',endTime:'07:30'}),t);
  assert.equal(windows(w,Date.parse('2026-03-22T00:00:00Z'),Date.parse('2026-03-24T00:00:00Z'))[0].endAtMs-windows(w,Date.parse('2026-03-22T00:00:00Z'),Date.parse('2026-03-24T00:00:00Z'))[0].startAtMs,8*3600000);
 });
@@ -129,12 +129,26 @@ test('MCP discovery exposes typed object schemas without union conversion requir
   }
   if(schema.type==='array')walk(schema.items,path+'[]');
  };
- assert.equal(tools.length,15);
+ assert.equal(tools.length,36);
  for(const tool of tools)walk(tool.inputSchema,tool.name);
  const schema=tools.find(t=>t.name==='create_schedule').inputSchema.properties.timing;
  assert.deepEqual(schema.properties.type.enum,['once','weekly']);
  assert.ok(schema.properties.startAt&&schema.properties.endAt&&schema.properties.timeZone);
- assert.throws(()=>timing({...once(),timeZone:'Asia/Nicosia'},t));
- assert.throws(()=>timing({type:'weekly',timeZone:'Asia/Nicosia'},t));
+ assert.throws(()=>timing({...once(),timeZone:'Europe/Helsinki'},t));
+ assert.throws(()=>timing({type:'weekly',timeZone:'Europe/Helsinki'},t));
 });
 
+
+test('schedule messages sync and preset activations snapshot their message',async()=>{
+ const e=env();await sync(e);
+ const schedule=await (await op(e,'create_schedule',{name:'Study',packages:[app.packageName],
+   timing:{type:'once',startAt:new Date(Date.now()+60000).toISOString(),endAt:new Date(Date.now()+3600000).toISOString()},message:'Read two pages\nThen take a break'})).json();
+ assert.equal(schedule.item.message,'Read two pages\nThen take a break');
+ assert.equal((await (await sync(e)).json()).schedules[0].message,schedule.item.message);
+ const s=blank(), args={name:'Deep work',packages:[app.packageName],durationMinutes:20};
+ const preset=mutatePlanning(s,'create_preset',{...args,message:'First draft'},[app],t).item;
+ const activation=mutatePlanning(s,'activate_preset',{id:preset.id},[app],t).item;
+ mutatePlanning(s,'update_preset',{...args,id:preset.id,message:'Second draft'},[app],t);
+ assert.equal(activation.message,'First draft');
+ assert.equal(mutatePlanning(s,'activate_preset',{id:preset.id,message:''},[app],t).item.message,undefined);
+});

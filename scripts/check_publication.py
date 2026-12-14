@@ -27,7 +27,7 @@ def main():
         s = p.read_text(errors='replace')
         if any(pattern.search(s) for pattern in patterns):
             failures.append((name, 'potential credential'))
-        if re.search(r'https://[^/\s]*\.workers\.dev', s) and re.search(r'rafailandreou123', s):
+        if re.search(r'https://(?!(?:[a-z0-9-]+\.)?example\.)[a-z0-9.-]+\.workers\.dev', s, re.I):
             failures.append((name, 'personal deployment'))
     for name, reason in failures:
         print(f'{name}: {reason}')

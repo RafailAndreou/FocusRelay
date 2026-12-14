@@ -13,7 +13,7 @@ class RemoteRuleEngineTest {
     private fun ms(s:String)=Instant.parse(s).toEpochMilli()
     private fun snapshot(vararg rules:RemoteRule, blocks:Map<String,Long> = emptyMap(), presets:List<RemotePreset> = emptyList())=RemoteSnapshot(7,blocks,rules.toList(),presets)
     private fun once(id:String="a",start:Long=1000,end:Long=3000)=RemoteRule(id,"Study",setOf(app),RemoteTiming.Once(start,end))
-    private fun weekly(days:Set<Int> = setOf(1,2,3,4,5),start:String="20:00",end:String="22:00")=RemoteRule("a","Evening",setOf(app),RemoteTiming.Weekly("Asia/Nicosia",days,LocalTime.parse(start),LocalTime.parse(end)))
+    private fun weekly(days:Set<Int> = setOf(1,2,3,4,5),start:String="20:00",end:String="22:00")=RemoteRule("a","Evening",setOf(app),RemoteTiming.Weekly("Europe/Helsinki",days,LocalTime.parse(start),LocalTime.parse(end)))
     private fun eval(s:RemoteSnapshot,time:Long,allowed:Set<String> = setOf(app))=RemoteRuleEngine.evaluate(s,allowed,time)
     @Test fun futureStartsAndEndsOfflineAtHalfOpenBoundaries() {
         val persisted=snapshot(once())
@@ -81,11 +81,51 @@ class RemoteRuleEngineTest {
         assertTrue(eval(snapshot(once(),blocks=mapOf(app to 8000)),2000,emptySet()).activeBlocks.isEmpty())
     }
     @Test fun futureStartDateAndInclusiveEndDateKeepOvernightTail() {
-        val weekly=RemoteTiming.Weekly("Asia/Nicosia",setOf(1),LocalTime.parse("23:30"),LocalTime.parse("07:30"),LocalDate.parse("2026-11-02"),LocalDate.parse("2026-11-02"))
+        val weekly=RemoteTiming.Weekly("Europe/Helsinki",setOf(1),LocalTime.parse("23:30"),LocalTime.parse("07:30"),LocalDate.parse("2026-11-02"),LocalDate.parse("2026-11-02"))
         val r=RemoteRule("a","Dated",setOf(app),weekly)
         assertEquals(ms("2026-11-02T21:30:00Z"),eval(snapshot(r),ms("2026-10-20T00:00:00Z")).nextTransitionMs)
         assertFalse(eval(snapshot(r),ms("2026-11-03T03:00:00Z")).activeBlocks.isEmpty())
         assertEquals("expired",eval(snapshot(r),ms("2026-11-04T00:00:00Z")).states.single().phase)
+    }
+    @Test fun messagesFollowLatestDeadlineAndStableTieBreaks() {
+        val first = once("a", end=5000).copy(message="Schedule A")
+        val second = once("b", end=5000).copy(message="Schedule B")
+        val rules = snapshot(second, first, blocks=mapOf(app to 4000L))
+            .copy(blockMessages=mapOf(app to "Immediate"))
+        assertEquals("Schedule A", eval(rules, 2000).blockMessages[app])
+        val tied = rules.copy(blocks=mapOf(app to 5000L))
+        assertEquals("Immediate", eval(tied, 2000).blockMessages[app])
+        assertNull(eval(tied.copy(blockMessages=emptyMap()), 2000).blockMessages[app])
+        assertEquals(5000L, eval(tied, 2000).activeBlocks[app])
+    }
+
+    @Test fun persistedMessageLoadsOfflineAndMalformedMetadataKeepsBlock() {
+        val message = "Πάρε μια ανάσα 🌿\n<Keep going>"
+        val block = org.json.JSONObject().put("packageName", app).put("untilMs", 5000)
+        val data = org.json.JSONObject().put("revision", 7).put("serverTimeMs", 1000)
+            .put("blocks", org.json.JSONArray().put(block))
+        assertNull(eval(RemoteSnapshotParser.parse(data, setOf(app)), 2000).blockMessages[app])
+        block.put("message", message)
+        val reloaded = RemoteSnapshotParser.parse(org.json.JSONObject(data.toString()), setOf(app))
+        assertEquals(message, eval(reloaded, 2000).blockMessages[app])
+        block.put("message", "a".repeat(241))
+        val malformed = eval(RemoteSnapshotParser.parse(data, setOf(app)), 2000)
+        assertNull(malformed.blockMessages[app])
+        assertEquals(5000L, malformed.activeBlocks[app])
+    }
+    @Test fun activeDeviceModeCanSupplyTheWinningMessage() {
+        val mode = com.mindful.android.modes.DeviceModeInstance(
+            "mode", "template", "Sleep", "block_list", emptySet(), setOf(app), emptySet(),
+            RemoteTiming.Once(1000, 6000), 6000, 1000, message="Time for sleep"
+        )
+        val schedule = once(end=5000).copy(message="Study time")
+        val persisted = snapshot(schedule).copy(
+            deviceModes=com.mindful.android.modes.DeviceModeState(instances=listOf(mode))
+        )
+        assertEquals("Time for sleep", eval(persisted, 2000).blockMessages[app])
+        assertEquals("Study time", RemoteRuleEngine.evaluate(
+            persisted, setOf(app), 2000, stopped=setOf(mode.id)
+        ).blockMessages[app])
     }
 }
 

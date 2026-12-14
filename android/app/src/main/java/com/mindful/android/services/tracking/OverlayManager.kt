@@ -39,6 +39,7 @@ import com.mindful.android.utils.Utils
 
 class OverlayManager(
     private val context: Context,
+    private val recheckForeground: () -> Unit,
 ) {
     private val requests = OverlayRequestGate()
     private val ui = Handler(Looper.getMainLooper())
@@ -55,6 +56,84 @@ class OverlayManager(
             }
         },
     )
+    private var retryTask: Runnable? = null
+    private var recoveryTarget: String? = null
+    private val recovery = OverlayRecovery<View>(
+        current = { window.view },
+        attached = { it.isAttachedToWindow },
+        release = { removeSheetOverlay() },
+        retry = {
+            retryTask?.let { ui.removeCallbacks(it) }
+            val task = Runnable {
+                retryTask = null
+                if (!window.closed && window.view == null) recheckForeground()
+            }
+            retryTask = task
+            ui.postDelayed(task, 1250L)
+        },
+        report = { stage ->
+            OverlayDiagnostics.record(stage)
+            val message = when (stage) {
+                "Attached" -> "Blocking overlay attached"
+                "Attempted" -> "Waiting for screen attachment"
+                else -> "Blocking overlay failed: Window unavailable"
+            }
+            RemoteStore.updateOverlayResult(context, message)
+        },
+    )
+
+    private fun resetRecovery() {
+        retryTask?.let { ui.removeCallbacks(it) }
+        retryTask = null
+        recoveryTarget = null
+        recovery.reset()
+    }
+
+    private fun observeAttachment(view: View) {
+        val timeout = Runnable { recovery.checkWindow(view) }
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                ui.removeCallbacks(timeout)
+                recovery.confirm(v)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                ui.removeCallbacks(timeout)
+                v.removeOnAttachStateChangeListener(this)
+                // Defer until an intentional removeViewImmediate has cleared ownership.
+                ui.post { recovery.checkWindow(v) }
+            }
+        })
+        if (view.isAttachedToWindow) recovery.confirm(view)
+        else ui.postDelayed(timeout, 3000L)
+    }
+
+    private val foreground = ForegroundReconciliation(
+        requests = requests,
+        restricted = { RemoteStore.activeBlocks(context).containsKey(it) },
+        protected = { MainActivity.isVisible || it == context.packageName ||
+            it in com.mindful.android.modes.ModeSafety.essential(context) },
+        alreadyOwned = { app ->
+            val target = window.target
+            target?.packageName == app && target.state.type == RestrictionType.REMOTE
+        },
+        show = { app, request ->
+            showSheetOverlay(app, RestrictionState(type = RestrictionType.REMOTE), request = request)
+        },
+    )
+
+    fun reconcileForeground(app: String) {
+        val observation = requests.snapshot()
+        // Filter ordinary observations on the tracking executor before dispatching UI work.
+        if (app !in RemoteStore.activeBlocks(context)) return
+        onUi {
+            if (!window.closed && retryTask == null) {
+                runCatching { foreground.reconcile(app, observation) }
+                    .onFailure { Log.w(TAG, "Unable to reconcile remote screen") }
+            }
+        }
+    }
+
     private val toastRequests = OverlayRequestGate()
     private var toastEnd: Runnable? = null
     private val toastWindow = RegisteredOverlay<View, Pair<String, Int>>(
@@ -72,7 +151,10 @@ class OverlayManager(
     fun dismissSheetOverlay() {
         val request = requests.next()
         onUi {
-            if (requests.isCurrent(request)) removeSheetOverlay()
+            if (requests.isCurrent(request)) {
+                resetRecovery()
+                removeSheetOverlay()
+            }
         }
     }
 
@@ -106,6 +188,11 @@ class OverlayManager(
             window.clearIf { target ->
                 (target.state.type == RestrictionType.REMOTE && !RemoteStore.activeBlocks(context).containsKey(target.packageName)) ||
                 (target.state.type == RestrictionType.LOCAL_RULE && !LocalRules.evaluation(context).blocked.containsKey(target.packageName)) }
+            window.target?.takeIf { it.state.type == RestrictionType.REMOTE }?.let { target ->
+                window.view?.findViewById<android.widget.TextView>(R.id.overlay_sheet_limit_info)?.let {
+                    it.text = OverlayBuilder.remoteReason(context, target.packageName)
+                }
+            }
             armRemoteWindowEnd()
         }
     }
@@ -119,6 +206,7 @@ class OverlayManager(
             toastEnd = null
             remoteWindowEnd?.let { ui.removeCallbacks(it) }
             remoteWindowEnd = null
+            resetRecovery()
             try { window.close() } finally { toastWindow.close() }
         }
     }
@@ -127,16 +215,27 @@ class OverlayManager(
         packageName: String,
         restrictionState: RestrictionState,
         addReminderWithDelay: ((futureMinutes: Int) -> Unit)? = null,
+        request: Long = requests.next(),
     ) {
-        val request = requests.next()
         onUi {
             if (!requests.isCurrent(request)) return@onUi
+            val remote = restrictionState.type == RestrictionType.REMOTE
+            if (!remote || recoveryTarget != packageName) resetRecovery()
+            if (remote) {
+                recoveryTarget = packageName
+                OverlayDiagnostics.record("Detected")
+            }
             if (MainActivity.isVisible || packageName == context.packageName) {
                 removeSheetOverlay()
                 return@onUi
             }
             runCatching {
+                if (packageName in com.mindful.android.modes.ModeSafety.essential(context)) {
+                    removeSheetOverlay()
+                    return@onUi
+                }
                 if (!haveOverlayPermission(context)) {
+                    if (remote) OverlayDiagnostics.record("Permission missing")
                     removeSheetOverlay()
                     return@onUi
                 }
@@ -149,20 +248,27 @@ class OverlayManager(
                     return@onUi
                 }
                 val sheetOverlay = window.show(target, allowed) {
-                    OverlayBuilder.buildFullScreenOverlay(
+                    if (remote) recovery.started()
+                    lateinit var owner: View
+                    owner = OverlayBuilder.buildFullScreenOverlay(
                         context = context,
                         packageName = packageName,
                         state = restrictionState,
-                        dismissOverlay = ::dismissSheetOverlay,
+                        dismissOverlay = {
+                            // A delayed action belongs only to its original window.
+                            onUi { if (window.view === owner) removeSheetOverlay() }
+                        },
                         addReminderDelay = addReminderWithDelay,
                     )
+                    owner
                 }
+                if (remote && sheetOverlay != null) observeAttachment(sheetOverlay)
                 armRemoteWindowEnd()
                 if (sheetOverlay == null) return@onUi
                 sheetOverlay.also {
                     LocalRules.recordBlock(context, packageName, restrictionState.groupName ?: restrictionState.type.name.lowercase().replace('_', ' '))
                     if (restrictionState.type == RestrictionType.REMOTE)
-                        RemoteStore.updateOverlayResult(context, "Blocking overlay shown: $packageName")
+                        com.mindful.android.modes.DeviceModeStore.event(context,"blocked_app_opened",mapOf("packageName" to packageName))
                     toastRequests.next()
                     toastEnd?.let { ui.removeCallbacks(it) }
                     toastEnd = null
@@ -179,8 +285,8 @@ class OverlayManager(
                     }
                 }
             }.getOrElse {
-                if (restrictionState.type == RestrictionType.REMOTE)
-                    RemoteStore.updateOverlayResult(context, "Blocking overlay failed: ${it.javaClass.simpleName}")
+                if (remote && window.view == null && requests.isCurrent(request))
+                    recovery.failed("Registration failed")
                 SharedPrefsHelper.insertCrashLogToPrefs(context, it)
             }
         }
@@ -230,7 +336,7 @@ class OverlayManager(
                 context,
                 USAGE_REMINDERS_CHANNEL_ID
             )
-                .setSmallIcon(R.drawable.ic_mindful_notification)
+                .setSmallIcon(R.drawable.ic_focus_mode)
                 .setLargeIcon(appIcon.toBitmap())
                 .setContentTitle(appName)
                 .setContentText(msg)

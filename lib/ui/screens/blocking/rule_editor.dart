@@ -1,5 +1,7 @@
 // Modified by Rafail Andreou, 2026-10-26, for FocusRelay. Original notices retained.
 // SPDX-License-Identifier: GPL-2.0-only
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'blocking_style.dart';
 import 'rule_models.dart';
@@ -83,14 +85,15 @@ Future<void> openRuleEditor(
   BlockingController controller,
   String kind, {
   RuleConfig? rule,
-}) => Navigator.of(context).push<void>(
-  MaterialPageRoute(
-    builder: (_) => Theme(
-      data: Theme.of(context),
-      child: RuleEditor(controller: controller, kind: kind, existing: rule),
-    ),
-  ),
-);
+}) =>
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => Theme(
+          data: Theme.of(context),
+          child: RuleEditor(controller: controller, kind: kind, existing: rule),
+        ),
+      ),
+    );
 
 class RuleEditor extends StatefulWidget {
   const RuleEditor({
@@ -172,20 +175,26 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
       ...?r?.days,
       if (r == null) ...{1, 2, 3, 4, 5},
     };
-    _times =
-        (r?.times ??
-                [
-                  {'start': '09:00', 'end': '12:00'},
-                ])
-            .map((t) => Map<String, String>.from(t))
-            .toList();
+    _times = (r?.times ??
+            [
+              {'start': '09:00', 'end': '12:00'},
+            ])
+        .map((t) => Map<String, String>.from(t))
+        .toList();
     _shared = r?.shared ?? true;
     _step = _editing ? 1 : 0;
     _initial = _snapshot;
+    widget.controller.addListener(_appsChanged);
+    if (_step == 1) unawaited(widget.controller.loadApps());
+  }
+
+  void _appsChanged() {
+    if (mounted && _step == 1) setState(() {});
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_appsChanged);
     _name.dispose();
     _minutes.dispose();
     _search.dispose();
@@ -231,6 +240,7 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
       _error = error;
       if (error == null) _step = _editing && _step == 0 ? 1 : _step + 1;
     });
+    if (error == null && _step == 1) unawaited(widget.controller.loadApps());
   }
 
   Future<void> _save() async {
@@ -251,8 +261,7 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
       });
     } else {
       final r = RuleConfig(
-        id:
-            widget.existing?.id ??
+        id: widget.existing?.id ??
             'local-${DateTime.now().microsecondsSinceEpoch}',
         name: _name.text.trim(),
         kind: widget.kind,
@@ -360,14 +369,14 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
                         _saving
                             ? 'Saving…'
                             : _editing && _step == 0
-                            ? 'Done'
-                            : _step < 2
-                            ? 'Continue'
-                            : _quick
-                            ? 'Save quick block'
-                            : widget.existing == null
-                            ? 'Create rule'
-                            : 'Save changes',
+                                ? 'Done'
+                                : _step < 2
+                                    ? 'Continue'
+                                    : _quick
+                                        ? 'Save quick block'
+                                        : widget.existing == null
+                                            ? 'Create rule'
+                                            : 'Save changes',
                       ),
                     ),
                   ],
@@ -381,201 +390,200 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
   }
 
   List<Widget> _timing() => [
-    Text(
-      _schedule
-          ? 'When should apps be blocked?'
-          : _quick
-          ? 'Make a little room.'
-          : 'How much time feels right?',
-      style: Theme.of(context).textTheme.headlineSmall,
-    ),
-    SizedBox(height: 12),
-    Text(
-      _schedule
-          ? 'Choose your hours and repeat days. Other rules can run alongside this one.'
-          : _quick
-          ? 'Set the timer for your next block. Running blocks keep their own end time.'
-          : 'The allowance resets at midnight. Usage earlier today counts too.',
-      style: TextStyle(color: muted),
-    ),
-    SizedBox(height: 28),
-    if (_schedule) ...[
-      for (var i = 0; i < _times.length; i++)
-        Padding(
-          padding: EdgeInsets.only(bottom: 12),
-          child: Surface(
-            child: Column(
-              children: [
-                Row(
+        Text(
+          _schedule
+              ? 'When should apps be blocked?'
+              : _quick
+                  ? 'Make a little room.'
+                  : 'How much time feels right?',
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        SizedBox(height: 12),
+        Text(
+          _schedule
+              ? 'Choose your hours and repeat days. Other rules can run alongside this one.'
+              : _quick
+                  ? 'Set the timer for your next block. Running blocks keep their own end time.'
+                  : 'The allowance resets at midnight. Usage earlier today counts too.',
+          style: TextStyle(color: muted),
+        ),
+        SizedBox(height: 28),
+        if (_schedule) ...[
+          for (var i = 0; i < _times.length; i++)
+            Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Surface(
+                child: Column(
                   children: [
-                    Expanded(child: _timeButton(i, 'start', 'From')),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
-                      child: Text('—'),
+                    Row(
+                      children: [
+                        Expanded(child: _timeButton(i, 'start', 'From')),
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 12),
+                          child: Text('—'),
+                        ),
+                        Expanded(child: _timeButton(i, 'end', 'Until')),
+                        if (_times.length > 1)
+                          IconButton(
+                            tooltip: 'Remove time window',
+                            onPressed: () => setState(() => _times.removeAt(i)),
+                            icon: Icon(Icons.close, size: 20),
+                          ),
+                      ],
                     ),
-                    Expanded(child: _timeButton(i, 'end', 'Until')),
-                    if (_times.length > 1)
-                      IconButton(
-                        tooltip: 'Remove time window',
-                        onPressed: () => setState(() => _times.removeAt(i)),
-                        icon: Icon(Icons.close, size: 20),
+                    if (_times[i]['end']!.compareTo(_times[i]['start']!) < 0)
+                      Padding(
+                        padding: EdgeInsets.only(top: 12),
+                        child: Text(
+                          'Ends the following day',
+                          style: TextStyle(color: amber),
+                        ),
                       ),
                   ],
                 ),
-                if (_times[i]['end']!.compareTo(_times[i]['start']!) < 0)
-                  Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: Text(
-                      'Ends the following day',
-                      style: TextStyle(color: amber),
-                    ),
-                  ),
-              ],
+              ),
             ),
+          if (_times.length < 12)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(
+                    () => _times.add({'start': '18:00', 'end': '19:00'})),
+                icon: Icon(Icons.add),
+                label: Text('Add time window'),
+              ),
+            ),
+          SizedBox(height: 24),
+          Text(
+            'Repeat on',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
-        ),
-      if (_times.length < 12)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: () =>
-                setState(() => _times.add({'start': '18:00', 'end': '19:00'})),
-            icon: Icon(Icons.add),
-            label: Text('Add time window'),
-          ),
-        ),
-      SizedBox(height: 24),
-      Text(
-        'Repeat on',
-        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-      ),
-      SizedBox(height: 12),
-      Row(
-        children: [
-          for (var d = 1; d <= 7; d++)
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 3),
-                child: Semantics(
-                  button: true,
-                  selected: _days.contains(d),
-                  label: [
-                    'Monday',
-                    'Tuesday',
-                    'Wednesday',
-                    'Thursday',
-                    'Friday',
-                    'Saturday',
-                    'Sunday',
-                  ][d - 1],
-                  child: InkWell(
-                    key: ValueKey('weekday-$d'),
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: () => setState(() {
-                      if (_days.contains(d)) {
-                        _days.remove(d);
-                      } else {
-                        _days.add(d);
-                      }
-                    }),
-                    child: Container(
-                      height: 48,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _days.contains(d) ? mint : panel,
-                        border: Border.all(color: line),
+          SizedBox(height: 12),
+          Row(
+            children: [
+              for (var d = 1; d <= 7; d++)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 3),
+                    child: Semantics(
+                      button: true,
+                      selected: _days.contains(d),
+                      label: [
+                        'Monday',
+                        'Tuesday',
+                        'Wednesday',
+                        'Thursday',
+                        'Friday',
+                        'Saturday',
+                        'Sunday',
+                      ][d - 1],
+                      child: InkWell(
+                        key: ValueKey('weekday-$d'),
                         borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: ExcludeSemantics(
-                        child: Text(
-                          ['M', 'T', 'W', 'T', 'F', 'S', 'S'][d - 1],
-                          style: TextStyle(
-                            color: _days.contains(d) ? canvas : ink,
+                        onTap: () => setState(() {
+                          if (_days.contains(d)) {
+                            _days.remove(d);
+                          } else {
+                            _days.add(d);
+                          }
+                        }),
+                        child: Container(
+                          height: 48,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: _days.contains(d) ? mint : panel,
+                            border: Border.all(color: line),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: ExcludeSemantics(
+                            child: Text(
+                              ['M', 'T', 'W', 'T', 'F', 'S', 'S'][d - 1],
+                              style: TextStyle(
+                                color: _days.contains(d) ? canvas : ink,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
+            ],
+          ),
+          SizedBox(height: 16),
+          Text(
+            'Times use ${widget.existing?.zone ?? widget.controller.zone}.',
+            style: TextStyle(color: muted),
+          ),
+        ] else ...[
+          TextField(
+            key: Key('rule-minutes'),
+            controller: _minutes,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: _quick ? 'Block duration' : 'Daily allowance',
+              suffixText: 'minutes',
+            ),
+          ),
+          SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final n in [15, 30, 60, 120])
+                ActionChip(
+                  label: Text('$n min'),
+                  onPressed: () => setState(() => _minutes.text = '$n'),
+                ),
+            ],
+          ),
+          if (!_quick) ...[
+            SizedBox(height: 24),
+            Surface(
+              padding: EdgeInsets.all(8),
+              child: SwitchListTile(
+                title: Text('Share the allowance'),
+                subtitle: Text(
+                  _shared
+                      ? 'Selected apps share one daily budget.'
+                      : 'Each selected app gets its own daily budget.',
+                ),
+                value: _shared,
+                onChanged: (v) => setState(() => _shared = v),
               ),
             ),
+          ],
         ],
-      ),
-      SizedBox(height: 16),
-      Text(
-        'Times use ${widget.existing?.zone ?? widget.controller.zone}.',
-        style: TextStyle(color: muted),
-      ),
-    ] else ...[
-      TextField(
-        key: Key('rule-minutes'),
-        controller: _minutes,
-        keyboardType: TextInputType.number,
-        decoration: InputDecoration(
-          labelText: _quick ? 'Block duration' : 'Daily allowance',
-          suffixText: 'minutes',
-        ),
-      ),
-      SizedBox(height: 12),
-      Wrap(
-        spacing: 8,
-        children: [
-          for (final n in [15, 30, 60, 120])
-            ActionChip(
-              label: Text('$n min'),
-              onPressed: () => setState(() => _minutes.text = '$n'),
-            ),
-        ],
-      ),
-      if (!_quick) ...[
-        SizedBox(height: 24),
-        Surface(
-          padding: EdgeInsets.all(8),
-          child: SwitchListTile(
-            title: Text('Share the allowance'),
-            subtitle: Text(
-              _shared
-                  ? 'Selected apps share one daily budget.'
-                  : 'Each selected app gets its own daily budget.',
-            ),
-            value: _shared,
-            onChanged: (v) => setState(() => _shared = v),
-          ),
-        ),
-      ],
-    ],
-  ];
+      ];
   Widget _timeButton(int index, String field, String title) => InkWell(
-    onTap: () => _pickTime(index, field),
-    child: Padding(
-      padding: EdgeInsets.symmetric(vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: TextStyle(color: muted)),
-          SizedBox(height: 6),
-          Text(
-            _times[index][field]!,
-            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600),
+        onTap: () => _pickTime(index, field),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: TextStyle(color: muted)),
+              SizedBox(height: 6),
+              Text(
+                _times[index][field]!,
+                style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600),
+              ),
+            ],
           ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
   Widget _appPicker() {
-    final apps =
-        [
-              ...widget.controller.apps,
-              for (final pkg in _selected)
-                if (!widget.controller.apps.any((a) => a.package == pkg))
-                  widget.controller.app(pkg),
-            ]
-            .where(
-              (a) => '${a.label} ${a.package}'.toLowerCase().contains(
+    final apps = [
+      ...widget.controller.apps,
+      for (final pkg in _selected)
+        if (!widget.controller.apps.any((a) => a.package == pkg))
+          widget.controller.app(pkg),
+    ]
+        .where(
+          (a) => '${a.label} ${a.package}'.toLowerCase().contains(
                 _search.text.toLowerCase(),
               ),
-            )
-            .toList();
+        )
+        .toList();
     return Column(
       children: [
         Padding(
@@ -619,9 +627,10 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => setState(
-                      () => _selected.addAll(apps.map((a) => a.package)),
-                    ),
+                    onPressed: widget.controller.appsReady
+                        ? () => setState(
+                            () => _selected.addAll(apps.map((a) => a.package)))
+                        : null,
                     child: Text('Select all'),
                   ),
                   TextButton(
@@ -633,8 +642,18 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
             ],
           ),
         ),
-        if (apps.isEmpty)
+        if (!widget.controller.appsReady)
           Padding(
+            padding: const EdgeInsets.all(16),
+            child: widget.controller.appsError != null
+                ? TextButton(
+                    onPressed: () => unawaited(widget.controller.loadApps()),
+                    child: const Text('Could not load apps. Retry'),
+                  )
+                : const Text('Loading installed apps…'),
+          )
+        else if (apps.isEmpty)
+          const Padding(
             padding: EdgeInsets.all(24),
             child: Text('No matching apps.'),
           ),
@@ -645,7 +664,7 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
               final a = apps[i];
               return CheckboxListTile(
                 key: ValueKey('app-${a.package}'),
-                secondary: AppBadge(a),
+                secondary: AppBadge(a, loadIcon: widget.controller.loadIcon),
                 title: Text(a.label),
                 contentPadding: EdgeInsets.symmetric(horizontal: 24),
                 value: _selected.contains(a.package),
@@ -672,70 +691,65 @@ class _RuleEditorState extends State<RuleEditor> with DesignColors<RuleEditor> {
   }
 
   List<Widget> _review() => [
-    Text(
-      _quick ? 'Ready whenever you are.' : 'Make it yours.',
-      style: Theme.of(context).textTheme.headlineSmall,
-    ),
-    SizedBox(height: 24),
-    if (!_quick)
-      TextField(
-        key: Key('rule-name'),
-        controller: _name,
-        maxLength: 80,
-        decoration: InputDecoration(
-          labelText: 'Rule name',
-          hintText: 'e.g. Study',
+        Text(
+          _quick ? 'Ready whenever you are.' : 'Make it yours.',
+          style: Theme.of(context).textTheme.headlineSmall,
         ),
-      ),
-    SizedBox(height: 20),
-    Surface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        SizedBox(height: 24),
+        if (!_quick)
+          TextField(
+            key: Key('rule-name'),
+            controller: _name,
+            maxLength: 80,
+            decoration: InputDecoration(
+              labelText: 'Rule name',
+              hintText: 'e.g. Study',
+            ),
+          ),
+        SizedBox(height: 20),
+        Surface(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(ruleIcon(widget.kind), color: mint),
-              SizedBox(width: 12),
+              Row(
+                children: [
+                  Icon(ruleIcon(widget.kind), color: mint),
+                  SizedBox(width: 12),
+                  Text(
+                    _schedule
+                        ? 'Schedule'
+                        : _quick
+                            ? 'Quick block'
+                            : 'Usage limit',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+              SizedBox(height: 16),
               Text(
                 _schedule
-                    ? 'Schedule'
-                    : _quick
-                    ? 'Quick block'
-                    : 'Usage limit',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                    ? '${dayLabel(_days)}\n${_times.map((t) => "${t['start']}–${t['end']}").join('\n')}'
+                    : '${_duration ?? 30} minutes${_quick ? '' : _shared ? ' shared each day' : ' per app each day'}',
+              ),
+              Divider(height: 32),
+              Text(
+                '${_selected.length} apps selected',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              SizedBox(height: 8),
+              Text(
+                _selected.map(widget.controller.label).join(', '),
+                style: TextStyle(color: muted),
               ),
             ],
           ),
-          SizedBox(height: 16),
-          Text(
-            _schedule
-                ? '${dayLabel(_days)}\n${_times.map((t) => "${t['start']}–${t['end']}").join('\n')}'
-                : '${_duration ?? 30} minutes${_quick
-                      ? ''
-                      : _shared
-                      ? ' shared each day'
-                      : ' per app each day'}',
-          ),
-          Divider(height: 32),
-          Text(
-            '${_selected.length} apps selected',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-          SizedBox(height: 8),
-          Text(
-            _selected.map(widget.controller.label).join(', '),
-            style: TextStyle(color: muted),
-          ),
-        ],
-      ),
-    ),
-    SizedBox(height: 20),
-    Text(
-      _quick
-          ? 'Save this setup, then tap Start on Blocking. This does not start a block yet.'
-          : 'Other rules stay independent. An app stays blocked while any applicable rule blocks it.',
-      style: TextStyle(color: muted),
-    ),
-  ];
+        ),
+        SizedBox(height: 20),
+        Text(
+          _quick
+              ? 'Save this setup, then tap Start on Blocking. This does not start a block yet.'
+              : 'Other rules stay independent. An app stays blocked while any applicable rule blocks it.',
+          style: TextStyle(color: muted),
+        ),
+      ];
 }
-

@@ -66,6 +66,23 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(remoteMessenger, "com.mindful.android.remote",
             StandardMethodCodec.INSTANCE, remoteMessenger.makeBackgroundTaskQueue())
             .setMethodCallHandler(RemoteMethodHandler(this))
+        io.flutter.plugin.common.EventChannel(remoteMessenger, "com.mindful.android.adultFilter").setStreamHandler(
+            object : io.flutter.plugin.common.EventChannel.StreamHandler, android.content.SharedPreferences.OnSharedPreferenceChangeListener {
+                private var sink: io.flutter.plugin.common.EventChannel.EventSink? = null
+                override fun onListen(arguments: Any?, events: io.flutter.plugin.common.EventChannel.EventSink) {
+                    sink = events
+                    getSharedPreferences("UniquePrefs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(this)
+                    events.success(com.mindful.android.remote.AdultFilter.savedValue(this@MainActivity))
+                }
+                override fun onCancel(arguments: Any?) {
+                    getSharedPreferences("UniquePrefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(this)
+                    sink = null
+                }
+                override fun onSharedPreferenceChanged(prefs: android.content.SharedPreferences, key: String?) {
+                    if (key == com.mindful.android.remote.AdultFilter.VALUE)
+                        sink?.success(com.mindful.android.remote.AdultFilter.savedValue(this@MainActivity))
+                }
+            })
         val methodChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             AppConstants.FLUTTER_METHOD_CHANNEL_FG
@@ -85,6 +102,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onStart() {
         super.onStart()
         com.mindful.android.localrules.LocalRuleScheduler.restore(this)
+        com.mindful.android.remote.RemoteScheduler.restore(this)
         if (RemoteStore.enabled(this)) runCatching { RemoteControlService.start(this) }
             .onFailure { RemoteStore.updateMessage(this, "Open remote control to reconnect") }
     }

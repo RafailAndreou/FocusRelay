@@ -35,12 +35,19 @@ class MindfulTrackerService : Service() {
     private var hasBoundClients = false
 
     override fun onCreate() {
-        overlayManager = OverlayManager(this)
-        reminderManager = ReminderManager(overlayManager, ::onNewAppLaunch)
+        overlayManager = OverlayManager(this) {
+            if (!disposed && ::launchTrackingManager.isInitialized)
+                launchTrackingManager.reInvokeLastLaunchEvent()
+        }
+        reminderManager = ReminderManager(overlayManager) {
+            if (!disposed && ::launchTrackingManager.isInitialized)
+                launchTrackingManager.reInvokeLastLaunchEvent()
+        }
         restrictionManager = RestrictionManager(this, ::stopIfNoUsage)
         launchTrackingManager = LaunchTrackingManager(
             context = this,
             onNewAppLaunched = ::onNewAppLaunch,
+            reconcileForeground = overlayManager::reconcileForeground,
             dismissOverlay = { overlayManager.dismissSheetOverlay() },
             cancelReminders = { reminderManager.cancelReminders() },
         )

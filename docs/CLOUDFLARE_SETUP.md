@@ -32,7 +32,7 @@ Copy the returned database_id into the existing d1_databases entry in wrangler.l
 npx wrangler d1 migrations apply focusrelay --remote --config wrangler.local.jsonc
 ```
 
-Confirm application of both migrations (0001_initial and 0002_remote_planning). Do this before pairing a phone. For an existing installation, migrations apply only pending changes; do not manually run the ALTER TABLE twice or create a new database when updating.
+Confirm application of all four migrations (0001_initial, 0002_remote_planning, 0003_device_modes and 0004_adult_filter). Do this before pairing a phone. For an existing installation, migrations apply only pending changes; do not manually run the ALTER TABLE twice or create a new database when updating.
 
 ## 4. Generate three different secrets
 
@@ -107,3 +107,7 @@ Pull new source, run npm ci, apply pending D1 migrations and redeploy with the s
 To stop using the service, disable remote control on the phone and disconnect AI integrations. The account owner can remove the Worker and database through Cloudflare after backing up anything needed. Deleting cloud resources is separate from uninstalling the Android app.
 
 Official references, checked 2026-10-26: [D1 getting started](https://developers.cloudflare.com/d1/get-started/), [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/), [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/), [Wrangler commands](https://developers.cloudflare.com/workers/wrangler/commands/).
+
+## Upgrading to 1.8.4
+
+Apply pending D1 migrations before deploying the new Worker. Refresh the owner MCP tool list after deployment. The owner tool `set_adult_site_filter` takes a boolean `enabled` and requires a recent Android sync with explicit permission. Use `get_status.adultFilter` to check the requested state, phone setting, acknowledgment and Accessibility readiness separately. The observer has no write access. The default configuration requires no observer or snapshot service.

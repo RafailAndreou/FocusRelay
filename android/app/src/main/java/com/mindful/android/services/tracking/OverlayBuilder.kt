@@ -1,6 +1,7 @@
 // Modified by Rafail Andreou, 2026-10-26, for FocusRelay. Original notices retained.
 package com.mindful.android.services.tracking
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.MainThread
 import com.mindful.android.R
 import com.mindful.android.enums.RestrictionType
@@ -141,7 +143,8 @@ object OverlayBuilder {
 
         // Limit information
         val limitInfo = sheetView.findViewById<TextView>(R.id.overlay_sheet_limit_info)
-        limitInfo.text = getRestrictionInfo(context, state)
+        limitInfo.text = if (state.type == RestrictionType.REMOTE) remoteReason(context, packageName)
+            else getRestrictionInfo(context, state)
 
         // Limit progress, and use more layout
         if (state.screenTimeLimit > 0 && state.screenTimeUsed > 0) {
@@ -198,6 +201,25 @@ object OverlayBuilder {
             }
         }
 
+        // A user-tapped shortcut, never an automatic launch or a rule bypass.
+        val chatButton = sheetView.findViewById<Button>(R.id.overlay_sheet_btn_chatgpt)
+        if (state.type == RestrictionType.REMOTE && packageName != CHATGPT_PACKAGE) {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(CHATGPT_PACKAGE)
+            if (launchIntent != null) {
+                chatButton.visibility = View.VISIBLE
+                chatButton.setOnClickListener {
+                    try {
+                        context.startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        dismissOverlay.invoke()
+                    } catch (_: ActivityNotFoundException) {
+                        showChatUnavailable(context, chatButton)
+                    } catch (_: SecurityException) {
+                        showChatUnavailable(context, chatButton)
+                    }
+                }
+            }
+        }
+
         // Close app button
         val closeAppBtn = sheetView.findViewById<Button>(R.id.overlay_sheet_btn_close_app)
         closeAppBtn.setText(R.string.design_go_home)
@@ -218,6 +240,13 @@ object OverlayBuilder {
     }
 
 
+    private const val CHATGPT_PACKAGE = "com.openai.chatgpt"
+
+    private fun showChatUnavailable(context: Context, button: Button) {
+        button.visibility = View.GONE
+        Toast.makeText(context, R.string.design_chatgpt_unavailable, Toast.LENGTH_SHORT).show()
+    }
+
     fun getAppLabelAndIcon(
         context: Context,
         packageName: String,
@@ -230,6 +259,10 @@ object OverlayBuilder {
 
         return appName to appIcon
     }
+
+    internal fun remoteReason(context: Context, packageName: String): String =
+        RemoteStore.evaluation(context).blockMessages[packageName]
+            ?: context.getString(R.string.remote_block_reason)
 
     private fun getRestrictionInfo(
         context: Context,

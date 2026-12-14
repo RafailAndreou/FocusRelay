@@ -32,6 +32,12 @@ Want to control your blocks through an AI assistant? Connect your own relay and 
 
 *Captured from the earlier Design Preview on a Samsung phone. These screenshots still display the Mindful name; the current source uses FocusRelay.*
 
+## Android 1.8.4 source
+
+The latest source adds device modes, alarms, optional usage reports and improved blocking-screen reliability. The signed download above is the earlier 1.6.0 preview. See [Build FocusRelay](docs/BUILD.md) to build 1.8.4.
+
+For owner-controlled adult-site filtering, pair your own relay and enable **Remote control → Phone permissions → Allow remote adult-site filter changes**. This permission starts off and can be revoked on the phone. The filter works in supported browsers with Accessibility enabled. Switching it off preserves manual website rules.
+
 ## Features
 
 ### Quick Block
@@ -88,7 +94,7 @@ FocusRelay also retains Mindful's focus sessions, Bedtime, detailed usage statis
 
 ## Privacy and control
 
-Your local usage and activity data stays on your phone. Enabling remote control shares selected app names/package IDs, remote rules and connection diagnostics with **your configured relay** and makes relevant information available to authorized AI clients. No device token or shared relay credentials are bundled with the public source.
+Local blocking works offline. Enabling remote control shares selected app names/package IDs, remote rules, remote activity events, enabled mode and alarm reports, opt-in usage summaries and connection diagnostics with **your configured relay** and makes relevant information available to authorized AI clients. No device token or shared relay credentials are bundled with the public source.
 
 You can choose remote app access and disable remote control from the phone. Read the [privacy policy](PRIVACY.md) and [security notes](SECURITY.md) for details.
 

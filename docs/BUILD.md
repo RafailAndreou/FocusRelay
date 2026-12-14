@@ -18,7 +18,7 @@ cd upstream
 flutter pub get
 dart run build_runner build --delete-conflicting-outputs
 flutter test test/remote test/blocking
-flutter build apk --debug --target-platform android-arm64 --build-number=160 --build-name=1.6.0
+flutter build apk --debug --target-platform android-arm64 --build-number=184 --build-name=1.8.4
 cd android
 ./gradlew :app:testDebugUnitTest -Ptarget-platform=android-arm64
 ```

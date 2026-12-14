@@ -6,6 +6,9 @@ package com.mindful.android.services.tracking
 internal class OverlayRequestGate {
     private var revision = 0L
     private var closed = false
+    @Synchronized fun snapshot(): Long = revision
+    @Synchronized fun claim(observation: Long): Long? =
+        if (isCurrent(observation)) ++revision else null
     @Synchronized fun next(): Long = ++revision
     @Synchronized fun isCurrent(request: Long): Boolean = !closed && request == revision
     @Synchronized fun close() { closed = true; ++revision }

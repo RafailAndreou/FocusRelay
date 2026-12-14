@@ -357,6 +357,8 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
                           Text(
                             'Last blocking attempt: ${_status['overlayResult']}',
                           ),
+                        if ((_status['overlayDiagnostics'] as String? ?? '').isNotEmpty)
+                          Text('Remote blocking since app start · ${_status['overlayDiagnostics']}'),
                         if ((_status['lastSync'] as num? ?? 0) > 0)
                           Text(
                             'Last contact: ${DateTime.fromMillisecondsSinceEpoch((_status['lastSync'] as num).toInt()).toLocal()}',
@@ -475,6 +477,13 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
                   ),
                 const Divider(height: 32),
                 Text('Phone permissions', style: theme.textTheme.titleMedium),
+                if (_status['enabled'] == true)
+                  SwitchListTile(
+                    title: const Text('Allow remote adult-site filter changes'),
+                    subtitle: const Text('Lets your connected owner account turn the existing filter on or off in supported browsers. You can revoke this here at any time.'),
+                    value: _status['adultFilterConsent'] == true,
+                    onChanged: _busy ? null : (value) => _action('adultFilterConsent', {'enabled': value}),
+                  ),
                 TextButton(
                   onPressed: _busy ? null : () => _action('exactAlarms'),
                   child: const Text('Allow precise scheduled blocks'),

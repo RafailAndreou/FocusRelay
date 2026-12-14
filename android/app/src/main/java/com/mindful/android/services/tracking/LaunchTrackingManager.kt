@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 class LaunchTrackingManager(
     private val context: Context,
     private val onNewAppLaunched: (packageName: String) -> Unit,
+    private val reconcileForeground: (String) -> Unit,
     private val dismissOverlay: () -> Unit,
     private val cancelReminders: () -> Unit,
 ) {
@@ -49,6 +50,7 @@ class LaunchTrackingManager(
 
     private var lastUsageQueryTimestamp = System.currentTimeMillis()
     private var lastLaunchedApp = ""
+    private var nextReconciliation = 0L
     private val history = ForegroundEventHistory()
     @Volatile private var screenActive = true
     private var needsReplay = true
@@ -138,7 +140,16 @@ class LaunchTrackingManager(
         val current = if (MainActivity.isVisible) context.packageName else observed
         lastUsageQueryTimestamp = timeNow
         needsReplay = false
-        if (lastLaunchedApp != current || force) invokeNewAppLaunched(current)
+        if (lastLaunchedApp != current || force) {
+            invokeNewAppLaunched(current)
+        } else if (screenActive && !isTrackingPaused && current.isNotEmpty() &&
+            current != context.packageName && RemoteStore.enabled(context)) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now >= nextReconciliation) {
+                nextReconciliation = now + TIMER_RATE
+                reconcileForeground(current)
+            }
+        }
         Log.d(TAG, "findLaunchedApp: Opened app:$lastLaunchedApp")
     }
 

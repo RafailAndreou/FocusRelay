@@ -19,6 +19,7 @@ void main() {
     'url': enabled ? 'https://example.workers.dev' : '',
     'message': 'Connected',
     'revision': 2,
+    'overlayDiagnostics': 'Detected 3 · Attempted 2 · Attached 1 · Attachment lost 1',
     'overlayResult': 'Blocking overlay failed: SecurityException',
     'lastSync': 0,
     'allowed': enabled ? ['com.instagram.android'] : <String>[],
@@ -75,6 +76,33 @@ void main() {
     },
   );
 
+  testWidgets('adult filter permission is separate and revocable', (tester) async {
+    prepare(tester);
+    bool consent = false;
+    final changes = <bool>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'apps') return apps;
+      if (call.method == 'adultFilterConsent') {
+        consent = call.arguments['enabled'] as bool;
+        changes.add(consent);
+        return true;
+      }
+      return {...status(enabled: true), 'adultFilterConsent': consent};
+    });
+    await tester.pumpWidget(const MaterialApp(home: RemoteControlScreen()));
+    await tester.pumpAndSettle();
+    final tile = find.widgetWithText(SwitchListTile, 'Allow remote adult-site filter changes');
+    await tester.scrollUntilVisible(tile, 400);
+    expect(tester.widget<SwitchListTile>(tile).value, false);
+    for (final enabled in [true, false]) {
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(tile).value, enabled);
+    }
+    expect(changes, [true, false]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('connected status displays while app discovery is pending', (
     tester,
   ) async {
@@ -91,6 +119,7 @@ void main() {
     await tester.tap(find.text('Connection details'));
     await tester.pumpAndSettle();
     expect(find.text('Received revision: 2'), findsOneWidget);
+    expect(find.textContaining('Detected 3 · Attempted 2 · Attached 1 · Attachment lost 1'), findsOneWidget);
     expect(find.text('Disconnect and clear remote blocks'), findsOneWidget);
     expect(
       find.text(
@@ -200,7 +229,7 @@ void main() {
           'pausedUntilMs': 0,
           'timing': {
             'type': 'weekly',
-            'timeZone': 'Asia/Nicosia',
+            'timeZone': 'Europe/Helsinki',
             'daysOfWeek': [1, 2, 3, 4, 5],
             'startTime': '20:00',
             'endTime': '22:00',

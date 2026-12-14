@@ -101,14 +101,19 @@ object LocalRules {
         for (i in 0 until minOf(a.length(), 199)) next.put(a.getJSONObject(i))
         prefs(c).edit().putString("activity", next.toString()).apply()
     }
-    fun state(c: Context): Map<String, Any?> {
+    fun state(c: Context, includeFreshUsage: Boolean = true): Map<String, Any?> {
         val now = System.currentTimeMillis()
-        val usage = usage(c, true)
+        val day = java.time.LocalDate.now().toString()
+        // The dashboard can render saved configuration without scanning OS events.
+        // Never feed this display-only snapshot into enforcement.
+        val usage = if (includeFreshUsage) usage(c, true)
+            else if (usageDay == day) usageCache else emptyMap()
+        val usageReady = usageDay == day
         val e = LocalRuleEngine.evaluate(rules(c), usage, now, ZoneId.systemDefault().id)
         val activity = JSONArray(prefs(c).getString("activity", "[]"))
         val start = java.time.LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         return mapOf("nowMs" to now, "zone" to ZoneId.systemDefault().id,
-            "screenSeconds" to usage.values.sum(), "usage" to usage,
+            "screenSeconds" to usage.values.sum(), "usage" to usage, "usageReady" to usageReady,
             "quickPackages" to (prefs(c).getStringSet("quickPackages", emptySet())?.toList() ?: emptyList<String>()),
             "quickMinutes" to prefs(c).getInt("quickMinutes", 30),
             "rules" to e.states.map { s ->

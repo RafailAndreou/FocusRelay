@@ -35,8 +35,7 @@ Future<String?> showWebsiteInputDialog({
         title: context.locale.add_website_dialog_title,
         fieldLabel: "Url",
         hintText: "example.com",
-        helperText:
-            "${context.locale.add_website_dialog_info}\n\n${context.locale.add_website_dialog_nsfw_warning}",
+        helperText: context.locale.add_website_dialog_info,
         negativeBtnLabel: context.locale.dialog_button_cancel,
         positiveBtnLabel: context.locale.add_website_dialog_button_block,
         moreContent: moreContent,

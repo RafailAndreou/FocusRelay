@@ -22,7 +22,7 @@ void main() {
   late Set<String> quick;
   var failSave = false;
   var failToggle = false;
-  Completer<void>? toggleGate;
+  Completer<void>? toggleGate, usageGate, relayGate;
   var events = <Map<String, dynamic>>[];
   const apps = [
     {'packageName': 'reddit', 'label': 'Reddit'},
@@ -34,20 +34,21 @@ void main() {
     RuleConfig rule, {
     String phase = 'scheduled',
     int used = 0,
-  }) => {
-    'rule': jsonEncode(rule.toMap()),
-    'phase': phase,
-    'usedSeconds': used,
-    'blockedPackages': phase == 'active' ? rule.packages.toList() : [],
-    'startMs': DateTime(2026, 10, 22, 9).millisecondsSinceEpoch,
-    'endMs': DateTime(2026, 10, 22, 12).millisecondsSinceEpoch,
-    'windows': [
+  }) =>
       {
-        'start': DateTime(2026, 10, 22, 9).millisecondsSinceEpoch,
-        'end': DateTime(2026, 10, 22, 12).millisecondsSinceEpoch,
-      },
-    ],
-  };
+        'rule': jsonEncode(rule.toMap()),
+        'phase': phase,
+        'usedSeconds': used,
+        'blockedPackages': phase == 'active' ? rule.packages.toList() : [],
+        'startMs': DateTime(2026, 10, 22, 9).millisecondsSinceEpoch,
+        'endMs': DateTime(2026, 10, 22, 12).millisecondsSinceEpoch,
+        'windows': [
+          {
+            'start': DateTime(2026, 10, 22, 9).millisecondsSinceEpoch,
+            'end': DateTime(2026, 10, 22, 12).millisecondsSinceEpoch,
+          },
+        ],
+      };
   setUpAll(() async {
     final root = Platform.environment['FLUTTER_ROOT'];
     if (root != null) {
@@ -55,18 +56,20 @@ void main() {
         '$root/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
       );
       if (font.existsSync()) {
-        await (FontLoader('Roboto')..addFont(
-              Future.value(ByteData.sublistView(font.readAsBytesSync())),
-            ))
+        await (FontLoader('Roboto')
+              ..addFont(
+                Future.value(ByteData.sublistView(font.readAsBytesSync())),
+              ))
             .load();
       }
       final icons = File(
         '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
       );
       if (icons.existsSync()) {
-        await (FontLoader('MaterialIcons')..addFont(
-              Future.value(ByteData.sublistView(icons.readAsBytesSync())),
-            ))
+        await (FontLoader('MaterialIcons')
+              ..addFont(
+                Future.value(ByteData.sublistView(icons.readAsBytesSync())),
+              ))
             .load();
       }
     }
@@ -77,21 +80,29 @@ void main() {
     calls.clear();
     failSave = false;
     failToggle = false;
-    toggleGate = null;
+    toggleGate = usageGate = relayGate = null;
     events = [];
     messenger.setMockMethodCallHandler(BlockingController.channel, (
       call,
     ) async {
       calls.add(call);
       switch (call.method) {
+        case 'modeState':
+          return <String, dynamic>{};
         case 'localApps':
           return apps;
+        case 'localAppIcon':
+          return null;
         case 'status':
+          await relayGate?.future;
           return {'enabled': false, 'blocks': [], 'schedules': []};
         case 'localState':
+          final fresh = (call.arguments as Map?)?['includeFreshUsage'] == true;
+          if (fresh) await usageGate?.future;
           return {
+            'usageReady': fresh || usageGate == null,
             'nowMs': now,
-            'zone': 'Asia/Nicosia',
+            'zone': 'Europe/Helsinki',
             'usagePermission': true,
             'overlayPermission': true,
             'exactAlarms': true,
@@ -103,11 +114,12 @@ void main() {
             'activity': events,
           };
         case 'saveLocalRule':
-          if (failSave)
+          if (failSave) {
             throw PlatformException(
               code: 'SAVE',
               message: 'Could not save rules',
             );
+          }
           final r = RuleConfig.fromMap(
             Map<String, dynamic>.from((call.arguments as Map)['rule'] as Map),
           );
@@ -125,7 +137,12 @@ void main() {
           return true;
         case 'toggleLocalRule':
           await toggleGate?.future;
-          if (failToggle) throw PlatformException(code: 'SAVE', message: 'Could not update rule');
+          if (failToggle) {
+            throw PlatformException(
+              code: 'SAVE',
+              message: 'Could not update rule',
+            );
+          }
           for (final e in rules) {
             final r = jsonDecode(e['rule'] as String) as Map<String, dynamic>;
             if (r['id'] == (call.arguments as Map)['id']) {
@@ -192,12 +209,52 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('four tabs and empty state use real navigation', (tester) async {
+  testWidgets(
+    'Modes expander and page scroll restore independently after tab changes',
+    (tester) async {
+      await mount(tester, tab: 2, size: const Size(390, 600));
+      final page = find.byKey(const PageStorageKey('blocking-tab-2'));
+      await tester.drag(page, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Modes').last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final controls = find.text('Device controls and privacy');
+      await tester.ensureVisible(controls);
+      await tester.pumpAndSettle();
+      await tester.tap(controls);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Share usage summaries'));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Rules').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Modes').last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.widget<ExpansionTile>(find.byType(ExpansionTile)).key,
+        const PageStorageKey('device-mode-controls'),
+      );
+      await unmount(tester);
+    },
+  );
+  testWidgets('five tabs and empty state use real navigation', (tester) async {
     await mount(tester);
-    for (final label in ['Blocking', 'Rules', 'Activity', 'Settings']) {
+    for (final label in [
+      'Blocking',
+      'Rules',
+      'Modes',
+      'Activity',
+      'Settings',
+    ]) {
       expect(find.text(label), findsOneWidget);
     }
     expect(find.text('Your day is open'), findsOneWidget);
+    await tester.tap(find.text('Modes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enable Device Modes'), findsOneWidget);
     await tester.tap(find.text('Rules'));
     await tester.pumpAndSettle();
     expect(find.text('Your rules'), findsOneWidget);
@@ -224,7 +281,7 @@ void main() {
     final r = (call.arguments as Map)['rule'] as Map;
     expect(r['packages'], ['reddit']);
     expect(r['kind'], 'schedule');
-    expect(r['zone'], 'Asia/Nicosia');
+    expect(r['zone'], 'Europe/Helsinki');
     expect(r['days'], [1, 2, 3, 4, 5]);
     expect(r['times'], [
       {'start': '09:00', 'end': '12:00'},
@@ -248,10 +305,8 @@ void main() {
       'Social allowance',
     );
     await next(tester);
-    final r =
-        (calls.singleWhere((c) => c.method == 'saveLocalRule').arguments
-                as Map)['rule']
-            as Map;
+    final r = (calls.singleWhere((c) => c.method == 'saveLocalRule').arguments
+        as Map)['rule'] as Map;
     expect(r['minutes'], 45);
     expect(r['shared'], false);
     expect((r['packages'] as List).length, 3);
@@ -306,58 +361,125 @@ void main() {
       await unmount(tester);
     },
   );
-  test('switch thumbs contrast with their tracks in every colour and enabled state', () {
-    for (final theme in [blockingTheme(), blockingTheme(amoled: true), blockingTheme(brightness: Brightness.light)]) {
-      for (final selected in [false, true]) {
-        for (final disabled in [false, true]) {
-          final states = <WidgetState>{if (selected) WidgetState.selected, if (disabled) WidgetState.disabled};
-          final thumb = theme.switchTheme.thumbColor!.resolve(states)!;
-          final track = theme.switchTheme.trackColor!.resolve(states)!;
-          final a = thumb.computeLuminance(), b = track.computeLuminance();
-          expect(((a > b ? a : b) + .05) / ((a < b ? a : b) + .05), greaterThanOrEqualTo(3));
+  test(
+    'switch thumbs contrast with their tracks in every colour and enabled state',
+    () {
+      for (final theme in [
+        blockingTheme(),
+        blockingTheme(amoled: true),
+        blockingTheme(brightness: Brightness.light),
+      ]) {
+        for (final selected in [false, true]) {
+          for (final disabled in [false, true]) {
+            final states = <WidgetState>{
+              if (selected) WidgetState.selected,
+              if (disabled) WidgetState.disabled,
+            };
+            final thumb = theme.switchTheme.thumbColor!.resolve(states)!;
+            final track = theme.switchTheme.trackColor!.resolve(states)!;
+            final a = thumb.computeLuminance(), b = track.computeLuminance();
+            expect(
+              ((a > b ? a : b) + .05) / ((a < b ? a : b) + .05),
+              greaterThanOrEqualTo(3),
+            );
+          }
         }
       }
-    }
-  });
-  testWidgets('saving one toggle leaves other switches interactive and visually enabled', (tester) async {
-    rules = [for (final id in ['a','b']) entry(RuleConfig(id: id, name: 'Rule $id', kind: 'schedule', packages: {'reddit'}))];
-    toggleGate = Completer<void>();
-    await mount(tester, tab: 1);
-    final other = tester.element(find.byKey(const ValueKey('toggle-b')));
-    await tester.tap(find.byKey(const ValueKey('toggle-a')));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.widget<Switch>(find.byKey(const ValueKey('toggle-a'))).value, isFalse);
-    expect(tester.widget<Switch>(find.byKey(const ValueKey('toggle-a'))).onChanged, isNull);
-    expect(tester.widget<Switch>(find.byKey(const ValueKey('toggle-b'))).value, isTrue);
-    expect(tester.widget<Switch>(find.byKey(const ValueKey('toggle-b'))).onChanged, isNotNull);
-    expect(identical(other, tester.element(find.byKey(const ValueKey('toggle-b')))), isTrue);
-    // Other rules can also be changed while the first write is pending.
-    await tester.tap(find.byKey(const ValueKey('toggle-b')));
-    await tester.pump();
-    expect(calls.where((c) => c.method == 'toggleLocalRule').length, 2);
-    toggleGate!.complete();
-    await tester.pumpAndSettle();
-    for (final id in ['a','b']) {
-      final control = tester.widget<Switch>(find.byKey(ValueKey('toggle-$id')));
-      expect(control.value, isFalse);
-      expect(control.onChanged, isNotNull);
-    }
-    await unmount(tester);
-  });
-  testWidgets('failed toggle restores only that rule and reports the save error', (tester) async {
-    rules = [for (final id in ['a','b']) entry(RuleConfig(id: id, name: 'Rule $id', kind: 'schedule', packages: {'reddit'}))];
-    failToggle = true;
-    await mount(tester, tab: 1);
-    await tester.tap(find.byKey(const ValueKey('toggle-a')));
-    await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byType(SnackBar), matching: find.text('Could not update rule')), findsOneWidget);
-    for (final id in ['a','b']) {
-      final control = tester.widget<Switch>(find.byKey(ValueKey('toggle-$id')));
-      expect(control.value, isTrue);
-      expect(control.onChanged, isNotNull);
-    }
-    await unmount(tester);
-  });
+    },
+  );
+  testWidgets(
+    'saving one toggle leaves other switches interactive and visually enabled',
+    (tester) async {
+      rules = [
+        for (final id in ['a', 'b'])
+          entry(
+            RuleConfig(
+              id: id,
+              name: 'Rule $id',
+              kind: 'schedule',
+              packages: {'reddit'},
+            ),
+          ),
+      ];
+      toggleGate = Completer<void>();
+      await mount(tester, tab: 1);
+      final other = tester.element(find.byKey(const ValueKey('toggle-b')));
+      await tester.tap(find.byKey(const ValueKey('toggle-a')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        tester.widget<Switch>(find.byKey(const ValueKey('toggle-a'))).value,
+        isFalse,
+      );
+      expect(
+        tester.widget<Switch>(find.byKey(const ValueKey('toggle-a'))).onChanged,
+        isNull,
+      );
+      expect(
+        tester.widget<Switch>(find.byKey(const ValueKey('toggle-b'))).value,
+        isTrue,
+      );
+      expect(
+        tester.widget<Switch>(find.byKey(const ValueKey('toggle-b'))).onChanged,
+        isNotNull,
+      );
+      expect(
+        identical(
+          other,
+          tester.element(find.byKey(const ValueKey('toggle-b'))),
+        ),
+        isTrue,
+      );
+      // Other rules can also be changed while the first write is pending.
+      await tester.tap(find.byKey(const ValueKey('toggle-b')));
+      await tester.pump();
+      expect(calls.where((c) => c.method == 'toggleLocalRule').length, 2);
+      toggleGate!.complete();
+      await tester.pumpAndSettle();
+      for (final id in ['a', 'b']) {
+        final control = tester.widget<Switch>(
+          find.byKey(ValueKey('toggle-$id')),
+        );
+        expect(control.value, isFalse);
+        expect(control.onChanged, isNotNull);
+      }
+      await unmount(tester);
+    },
+  );
+  testWidgets(
+    'failed toggle restores only that rule and reports the save error',
+    (tester) async {
+      rules = [
+        for (final id in ['a', 'b'])
+          entry(
+            RuleConfig(
+              id: id,
+              name: 'Rule $id',
+              kind: 'schedule',
+              packages: {'reddit'},
+            ),
+          ),
+      ];
+      failToggle = true;
+      await mount(tester, tab: 1);
+      await tester.tap(find.byKey(const ValueKey('toggle-a')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text('Could not update rule'),
+        ),
+        findsOneWidget,
+      );
+      for (final id in ['a', 'b']) {
+        final control = tester.widget<Switch>(
+          find.byKey(ValueKey('toggle-$id')),
+        );
+        expect(control.value, isTrue);
+        expect(control.onChanged, isNotNull);
+      }
+      await unmount(tester);
+    },
+  );
   testWidgets('failed save keeps editor open and preserves user input', (
     tester,
   ) async {
@@ -491,10 +613,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('app-cola')));
       await next(tester);
       await next(tester);
-      final rule =
-          (calls.singleWhere((c) => c.method == 'saveLocalRule').arguments
-                  as Map)['rule']
-              as Map;
+      final rule = (calls
+          .singleWhere((c) => c.method == 'saveLocalRule')
+          .arguments as Map)['rule'] as Map;
       expect(rule['id'], 'edit');
       expect(rule['packages'], ['reddit', 'cola']);
       expect(rule['days'], [2, 4]);
@@ -509,16 +630,16 @@ void main() {
     (tester) async {
       final apps = List.generate(7, (i) => RuleApp('pkg$i', 'App $i'));
       Future<void> group(double width) => tester.pumpWidget(
-        MaterialApp(
-          theme: blockingTheme(),
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(width: width, child: AppIconGroup(apps)),
+            MaterialApp(
+              theme: blockingTheme(),
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(width: width, child: AppIconGroup(apps)),
+                ),
+              ),
             ),
-          ),
-        ),
-      );
+          );
       await group(180);
       expect(find.byType(AppBadge), findsNWidgets(2));
       expect(find.text('+5'), findsOneWidget);
@@ -533,15 +654,60 @@ void main() {
       await unmount(tester);
     },
   );
-  testWidgets('refresh reuses installed app metadata and icon objects', (
+  testWidgets('local rules render before fresh usage and relay data', (
     tester,
   ) async {
-    await mount(tester);
-    await tester.pump(const Duration(seconds: 15));
+    usageGate = Completer<void>();
+    relayGate = Completer<void>();
+    quick = {'reddit'};
+    rules = [
+      entry(
+        RuleConfig(
+          id: 'existing',
+          name: 'Saved schedule',
+          kind: 'schedule',
+          packages: {'reddit'},
+        ),
+      ),
+    ];
+    await mount(tester, tab: 1);
+    expect(find.text('Saved schedule'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(calls.first.method, 'localState');
+    expect((calls.first.arguments as Map)['includeFreshUsage'], isFalse);
+    expect(calls.any((c) => c.method == 'status'), isTrue);
+    expect(calls.any((c) => c.method == 'localApps'), isFalse);
+    usageGate!.complete();
+    relayGate!.complete();
     await tester.pumpAndSettle();
-    expect(calls.where((c) => c.method == 'localApps').length, 1);
     await unmount(tester);
   });
+  testWidgets(
+    'polling reuses icons and defers the full app list to the picker',
+    (tester) async {
+      quick = {'reddit'};
+      await mount(tester);
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'localApps'), isEmpty);
+      expect(calls.where((c) => c.method == 'localAppIcon').length, 1);
+      expect(
+        calls
+            .where(
+              (c) =>
+                  c.method == 'localState' &&
+                  (c.arguments as Map)['includeFreshUsage'] == true,
+            )
+            .length,
+        1,
+      );
+      await tester.tap(find.byKey(const Key('quick-edit')));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'localApps').length, 1);
+      expect(find.text('Reddit'), findsWidgets);
+      await unmount(tester);
+    },
+  );
   testWidgets('editor and home obey light theme and reduced motion', (
     tester,
   ) async {
@@ -619,10 +785,9 @@ void main() {
     Future<void> capture(String name) async {
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
-        final image =
-            await (key.currentContext!.findRenderObject()!
-                    as RenderRepaintBoundary)
-                .toImage(pixelRatio: 2);
+        final image = await (key.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary)
+            .toImage(pixelRatio: 2);
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
         final file = File('build/ui-preview/$name.png');
         file.parent.createSync(recursive: true);
@@ -676,4 +841,3 @@ void main() {
     await unmount(tester);
   });
 }
-

@@ -8,12 +8,12 @@ import java.time.Instant
 
 class LocalRuleEngineTest {
     private fun at(s: String) = Instant.parse(s).toEpochMilli()
-    private val now = at("2026-10-22T08:18:00Z") // Thursday, 11:18 Nicosia
+    private val now = at("2026-10-22T08:18:00Z") // Thursday, 11:18 Helsinki
     private fun schedule(id: String = "study", end: String = "12:00", packages: Set<String> = setOf("reddit")) =
         LocalRule(id, id, "schedule", packages, days = setOf(4),
-            times = listOf(RuleTime("09:00", end)), zone = "Asia/Nicosia")
+            times = listOf(RuleTime("09:00", end)), zone = "Europe/Helsinki")
     private fun budget(shared: Boolean = true) = LocalRule("budget", "Social", "usage", setOf("reddit", "instagram"),
-        zone = "Asia/Nicosia", minutes = 30, shared = shared)
+        zone = "Europe/Helsinki", minutes = 30, shared = shared)
     @Test fun independentSchedulesCombine() {
         val e = LocalRuleEngine.evaluate(listOf(schedule(), schedule("video", packages = setOf("youtube"))), emptyMap(), now)
         assertEquals(setOf("reddit", "youtube"), e.blocked.keys)

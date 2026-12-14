@@ -25,12 +25,11 @@ class RuleConfig {
     List<Map<String, String>>? times,
     this.startAtMs = 0,
     this.endAtMs = 0,
-  }) : days = days ?? {1, 2, 3, 4, 5},
-       times =
-           times ??
-           [
-             {'start': '09:00', 'end': '12:00'},
-           ];
+  })  : days = days ?? {1, 2, 3, 4, 5},
+        times = times ??
+            [
+              {'start': '09:00', 'end': '12:00'},
+            ];
   final String id, name, kind, zone;
   final Set<String> packages;
   final bool enabled, shared;
@@ -38,35 +37,35 @@ class RuleConfig {
   final Set<int> days;
   final List<Map<String, String>> times;
   factory RuleConfig.fromMap(Map<String, dynamic> m) => RuleConfig(
-    id: m['id'] as String,
-    name: m['name'] as String,
-    kind: m['kind'] as String,
-    packages: Set<String>.from(m['packages'] as List),
-    enabled: m['enabled'] != false,
-    minutes: (m['minutes'] as num?)?.toInt() ?? 30,
-    shared: m['shared'] != false,
-    zone: m['zone'] as String? ?? 'UTC',
-    days: Set<int>.from(m['days'] as List? ?? []),
-    times: (m['times'] as List? ?? [])
-        .map((v) => Map<String, String>.from(v as Map))
-        .toList(),
-    startAtMs: (m['startAtMs'] as num?)?.toInt() ?? 0,
-    endAtMs: (m['endAtMs'] as num?)?.toInt() ?? 0,
-  );
+        id: m['id'] as String,
+        name: m['name'] as String,
+        kind: m['kind'] as String,
+        packages: Set<String>.from(m['packages'] as List),
+        enabled: m['enabled'] != false,
+        minutes: (m['minutes'] as num?)?.toInt() ?? 30,
+        shared: m['shared'] != false,
+        zone: m['zone'] as String? ?? 'UTC',
+        days: Set<int>.from(m['days'] as List? ?? []),
+        times: (m['times'] as List? ?? [])
+            .map((v) => Map<String, String>.from(v as Map))
+            .toList(),
+        startAtMs: (m['startAtMs'] as num?)?.toInt() ?? 0,
+        endAtMs: (m['endAtMs'] as num?)?.toInt() ?? 0,
+      );
   Map<String, dynamic> toMap() => {
-    'id': id,
-    'name': name,
-    'kind': kind,
-    'packages': packages.toList(),
-    'enabled': enabled,
-    'minutes': minutes,
-    'shared': shared,
-    'zone': zone,
-    'days': days.toList(),
-    'times': times,
-    'startAtMs': startAtMs,
-    'endAtMs': endAtMs,
-  };
+        'id': id,
+        'name': name,
+        'kind': kind,
+        'packages': packages.toList(),
+        'enabled': enabled,
+        'minutes': minutes,
+        'shared': shared,
+        'zone': zone,
+        'days': days.toList(),
+        'times': times,
+        'startAtMs': startAtMs,
+        'endAtMs': endAtMs,
+      };
 }
 
 class RuleEntry {
@@ -108,7 +107,11 @@ class BlockingController extends ChangeNotifier {
   // Toggles do not put unrelated controls into their disabled visual state.
   final Map<String, bool> pendingRuleToggles = {};
   Completer<void>? _refreshDone;
-  bool _refreshing = false, _disposed = false, _appsLoaded = false;
+  bool _refreshing = false, _disposed = false, _remoteRefreshing = false;
+  bool usageReady = false, appsReady = false;
+  Future<bool>? _appsRequest;
+  final _icons = <String, Future<Uint8List?>>{};
+  String? appsError;
   DateTime now = DateTime.now();
   List<RuleEntry> get rules => entries
       .where((e) => e.rule.kind != 'quick' || e.phase == 'active')
@@ -122,7 +125,59 @@ class BlockingController extends ChangeNotifier {
       packages.map(app).toList();
   String label(String package) =>
       apps.where((a) => a.package == package).firstOrNull?.label ?? package;
-  Future<void> refresh() async {
+  Future<bool> loadApps() =>
+      appsReady ? Future.value(true) : _appsRequest ??= _readApps();
+
+  Future<bool> _readApps() async {
+    try {
+      final list = await channel.invokeListMethod<dynamic>('localApps') ?? [];
+      if (_disposed) return false;
+      apps = list
+          .map((v) => RuleApp(
+                v['packageName'] as String,
+                v['label'] as String,
+                v['icon'] as Uint8List?,
+              ))
+          .toList();
+      appsReady = true;
+      appsError = null;
+      return true;
+    } catch (_) {
+      if (!_disposed) appsError = 'Could not load installed apps.';
+      return false;
+    } finally {
+      _appsRequest = null;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<Uint8List?> loadIcon(String package) =>
+      _icons.putIfAbsent(package, () async {
+        try {
+          return await channel.invokeMethod<Uint8List>(
+              'localAppIcon', {'packageName': package});
+        } catch (_) {
+          return null;
+        }
+      });
+
+  Future<void> refreshRemote() async {
+    if (_disposed || _remoteRefreshing) return;
+    _remoteRefreshing = true;
+    try {
+      final value = await channel.invokeMapMethod<String, dynamic>('status');
+      if (!_disposed && value != null) {
+        remote = value;
+        notifyListeners();
+      }
+    } catch (_) {
+      // A relay status error must not hide local controls.
+    } finally {
+      _remoteRefreshing = false;
+    }
+  }
+
+  Future<void> refresh({bool includeFreshUsage = false}) async {
     if (_disposed) return;
     if (_refreshing) {
       await _refreshDone?.future;
@@ -131,13 +186,17 @@ class BlockingController extends ChangeNotifier {
     _refreshing = true;
     final refreshDone = _refreshDone = Completer<void>();
     try {
-      final m = await channel.invokeMapMethod<String, dynamic>('localState');
+      final m = await channel.invokeMapMethod<String, dynamic>(
+        'localState',
+        {'includeFreshUsage': includeFreshUsage},
+      );
       if (_disposed || m == null) return;
       now = DateTime.fromMillisecondsSinceEpoch(
         (m['nowMs'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
       );
       zone = m['zone'] as String? ?? 'UTC';
       usagePermission = m['usagePermission'] == true;
+      usageReady = usagePermission && m['usageReady'] != false;
       overlayPermission = m['overlayPermission'] == true;
       exactAlarms = m['exactAlarms'] == true;
       screenSeconds = (m['screenSeconds'] as num?)?.toInt() ?? 0;
@@ -170,21 +229,6 @@ class BlockingController extends ChangeNotifier {
           .map((v) => Map<String, dynamic>.from(v as Map))
           .toList();
       error = null;
-      if (!_appsLoaded) {
-        final list = await channel.invokeListMethod<dynamic>('localApps') ?? [];
-        if (_disposed) return;
-        apps = list
-            .map(
-              (v) => RuleApp(
-                v['packageName'] as String,
-                v['label'] as String,
-                v['icon'] as Uint8List?,
-              ),
-            )
-            .toList();
-        _appsLoaded = true;
-      }
-      remote = await channel.invokeMapMethod<String, dynamic>('status') ?? {};
     } on PlatformException catch (e) {
       error = e.message ?? 'Could not load blocking rules';
     } catch (e) {
@@ -207,6 +251,7 @@ class BlockingController extends ChangeNotifier {
     notifyListeners();
     try {
       await channel.invokeMethod<dynamic>(method, args);
+      await _refreshDone?.future;
       await refresh();
       return true;
     } on PlatformException catch (e) {
@@ -252,4 +297,3 @@ class BlockingController extends ChangeNotifier {
     super.dispose();
   }
 }
-

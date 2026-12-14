@@ -37,7 +37,15 @@ class RemoteMethodHandler(private val activity: Activity) : MethodChannel.Method
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
-                "status" -> result.success(RemoteStore.status(activity))
+                "status" -> result.success(RemoteStore.status(activity) + ("adultFilterConsent" to AdultFilter.allowed(activity)))
+                "adultFilterConsent" -> {
+                    AdultFilter.consent(activity, requireNotNull(call.argument<Boolean>("enabled")))
+                    result.success(true)
+                }
+                "setLocalAdultFilter" -> {
+                    AdultFilter.local(activity, requireNotNull(call.argument<Boolean>("enabled")))
+                    result.success(true)
+                }
                 "apps" -> result.success(RemoteStore.availableApps(activity, refresh = true))
                 "connect" -> {
                     require(PermissionsHelper.getAndAskUsageAccessPermission(activity, false) && PermissionsHelper.getAndAskDisplayOverlayPermission(activity, false)) { "Grant Usage Access and Display over other apps first" }
@@ -88,7 +96,7 @@ class RemoteMethodHandler(private val activity: Activity) : MethodChannel.Method
                         finishOnMain(result) { refreshTracker() }
                     } finally { connection.disconnect() }
                 }
-                else -> com.mindful.android.localrules.LocalRuleMethods(activity).handle(call, result)
+                else -> if(call.method in setOf("modeState","modeSetup","endModeLocally","emergencyEndModes","modePermission","alarmConsent","automaticAlarmConsent","alarmPermissions","alarmScreenPermission","createLocalDailyAlarm","deleteLocalAlarm","dismissOwnedAlarm","launchRemoteAlarm","manageRemoteAlarm","modeCommand")) com.mindful.android.modes.DeviceModeMethodHandler(activity).handle(call,result) else com.mindful.android.localrules.LocalRuleMethods(activity).handle(call, result)
             }
         } catch (e: Exception) { result.error("REMOTE_CONTROL", e.message ?: "Remote control setup failed", null) }
     }
