@@ -1,0 +1,27 @@
+import {bridge} from "./bridge";
+import React,{useEffect,useRef,useState} from "react";
+
+export function Picker({inventory,show,windowSources,visible,apps,unavailable,added,onAdd,onClose,Mark}){
+ const [windows,setWindows]=useState(null),[working,wait]=useState(false),[failure,report]=useState("");
+ async function list(){wait(true);report("");try{const reply=await bridge.windowList();setLive(reply.windows||[]);setWindows((reply.windows||[]).filter(r=>r.live));setQuery("")}catch(e){report(e.message)}finally{wait(false)}}
+ async function bind(row){wait(true);report("");try{const reply=await bridge.windowBind(row.token);show(reply.state);onAdd(reply.bound);setWindows(null);setQuery(reply.bound)}catch(e){report(e.message)}finally{wait(false)}}
+ const [live,setLive]=useState([]);
+ useEffect(()=>{let mounted=true;bridge.windowList().then(reply=>{if(mounted)setLive(reply.windows||[])}).catch(()=>{if(mounted)report("App verification could not be refreshed. Try Choose an open window.")});return()=>{mounted=false}},[inventory]);
+ const dialog=useRef(null),search=useRef(null),[query,setQuery]=useState("");
+ useEffect(()=>{const d=dialog.current;d.showModal();search.current.focus();return()=>d.close()},[]);
+ const match=name=>name.toLowerCase().includes(query.trim().toLowerCase());
+ const eligible=live.filter(row=>row.token&&!apps.includes(row.name)&&match(row.name));
+ const found=visible.filter(a=>match(a.name)&&!apps.includes(a.name)&&!eligible.some(r=>r.name.toLowerCase()===a.name.toLowerCase()));
+ const reason=a=>live.find(row=>row.name.toLowerCase()===a.name.toLowerCase())?.reason || (a.source==="Open window"?"No verified main executable. Choose an open window for details.":a.source);
+ const displayRow=a=><div key={a.name} className="result discovered"><span>{a.name}<small>{a.protected?a.source:reason(a)}</small></span><strong>{a.protected?"Protected":"View only"}</strong></div>;
+ const matches=apps.filter(match), skipped=unavailable.filter(a=>match(a.name)&&!apps.includes(a.name+" (verified window)"));
+ return <dialog ref={dialog} className="picker" aria-labelledby="picker-title" onCancel={onClose}>
+ <header><div><h2 id="picker-title">Add apps</h2><p>{inventory?"Installed apps and open windows on this PC.":"Checking installed apps… Open windows are ready first."}</p></div><button type="button" aria-label="Close picker" className="close" onClick={onClose}>×</button></header>
+ <label className="search"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="m12 12 5 5"/></svg><input ref={search} type="search" value={query} aria-label="Search apps" placeholder="Search apps" onChange={e=>setQuery(e.target.value)}/></label>
+ <div className="bindTools">{windows===null?<button disabled={working} onClick={list}>Choose an open window…</button>:<button onClick={()=>{setWindows(null);setQuery("")}}>Back to apps</button>}</div>
+ {failure&&<small role="alert">{failure}</small>}
+ {windows!==null?<div className="results"><small>Confirm the executable to add it unchecked.</small>{windows.filter(r=>match(r.name)).map((r,i)=><div className="result discovered" key={r.token||i}><span>{r.name}<small className="bindPath">{r.path||r.reason}</small></span>{r.token?<button disabled={working} aria-label={"Bind "+r.name} onClick={()=>bind(r)}>Bind app</button>:<strong>View only</strong>}</div>)}{!windows.some(r=>match(r.name))&&<p>No matching open windows. Open the app normally and check again.</p>}</div>:<div className="results">{eligible.map(row=><div key={row.token} className="result discovered"><span>{row.name}<small className="bindPath">{row.path}</small></span><button disabled={working} aria-label={"Bind "+row.name} onClick={()=>bind(row)}>Bind app</button></div>)}{found.filter(a=>a.protected).map(displayRow)}{matches.map(name=><div key={name} className="result"><Mark name={name}/><span>{name}{windowSources[name]&&<small className="ownerSource">Verified desktop app</small>}</span><button type="button" disabled={added.includes(name)} aria-label={(added.includes(name)?"Added ":"Add ")+name} onClick={()=>onAdd(name)}>{added.includes(name)?"Added":"+ Add"}</button></div>)}{skipped.map(a=><div key={a.name} className="result skipped"><span>{a.name}<small>{a.reason}{a.reason==="Multiple installations match this name."?" Open just one version, then choose an open window.":""}</small></span><strong>Unavailable</strong></div>)}{found.filter(a=>!a.protected).map(displayRow)}{!eligible.length&&!found.length&&!matches.length&&!skipped.length&&<p>{apps.length?"No matching apps. Try another name.":"No supported installations found. Keep FocusFixture.exe beside FocusRelayWeb.exe to try the test app."}</p>}</div>}
+ <details className="pickerHelp"><summary>Can’t find an app?</summary><p>FocusRelay checks installed desktop apps and registered Store packages at startup. Bind app confirms the exact file shown and adds it unchecked. Opening this picker refreshes live windows. Protected apps stay available. View-only apps have no verified pause target. For an unlisted app, open its main window normally and choose “Choose an open window”. The executable, its product metadata and its installation folder must identify one app.</p></details>
+ <footer><span>Choose which apps to pause on the Focus screen.</span><button className="done" onClick={onClose}>Done</button></footer>
+ </dialog>
+}
